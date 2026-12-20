@@ -1,0 +1,50 @@
+when:
+  - event: push
+    branch: main
+  - event: pull_request
+  - event: manual
+
+labels:
+  platform: darwin/arm64
+
+steps:
+  - name: build and test
+    image: bash
+    environment:
+      DEVELOPER_DIR: /Applications/Xcode_26.2.app/Contents/Developer
+    commands:
+      - |
+        set -euo pipefail
+        tools=/tmp/git-island-tools
+        mkdir -p "$tools"
+        curl --fail --silent --show-error --location --retry 3 \
+          https://github.com/yonaskolb/XcodeGen/releases/download/2.46.0/xcodegen.zip \
+          -o "$tools/xcodegen.zip"
+        echo "4d9e34b62172d645eed6457cac13fc222569974098ef4ee9c3368bedf0196806  $tools/xcodegen.zip" | shasum -a 256 -c -
+        unzip -q "$tools/xcodegen.zip" -d "$tools"
+        export PATH="$tools/xcodegen/bin:$PATH"
+        xcodebuild -version
+        swift --version
+        xcodegen --version
+        xcodegen generate --spec project.yml
+        git diff --exit-code -- GitIsland.xcodeproj GitIslandDirect-Info.plist
+        env -u GITHUB_TOKEN -u GH_TOKEN -u RELAY_LIVE_VALIDATION_DIR -u RELAY_LIVE_GITHUB_TOKEN swift test --skip RelayLiveAcceptanceTests
+        xcodebuild -project GitIsland.xcodeproj -scheme GitIsland \
+          -configuration Debug -destination 'platform=macOS' \
+          -derivedDataPath /tmp/GitIslandDerivedData \
+          build CODE_SIGNING_ALLOWED=NO DEVELOPMENT_TEAM=
+        xcodebuild -project GitIsland.xcodeproj -scheme GitIslandDirect \
+          -configuration Release -destination 'platform=macOS' \
+          -derivedDataPath /tmp/GitIslandDirect \
+          build CODE_SIGNING_ALLOWED=NO DEVELOPMENT_TEAM=
+        python3 script/verify_update_bundle.py "/tmp/GitIslandDirect/Build/Products/Release/Git Island.app" direct
+        xcodebuild -project GitIsland.xcodeproj -scheme GitIsland \
+          -configuration Release -destination 'platform=macOS' \
+          -derivedDataPath /tmp/GitIslandDerivedData \
+          build CODE_SIGNING_ALLOWED=NO DEVELOPMENT_TEAM=
+        python3 script/verify_update_bundle.py "/tmp/GitIslandDerivedData/Build/Products/Release/Git Island.app" apple
+        resources="/tmp/GitIslandDerivedData/Build/Products/Debug/Git Island Dev.app/Contents/Resources"
+        cmp PrivacyInfo.xcprivacy "$resources/PrivacyInfo.xcprivacy"
+        plutil -lint "$resources/PrivacyInfo.xcprivacy"
+        cmp LICENSE "$resources/LICENSE"
+        cmp THIRD_PARTY_NOTICES.md "$resources/THIRD_PARTY_NOTICES.md"
