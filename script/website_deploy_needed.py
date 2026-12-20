@@ -23,7 +23,7 @@ changed = True
 if base:
     result = subprocess.run([
         "git", "diff", "--quiet", base, head, "--", "website/",
-        ".github/workflows/ci.yml", "script/website_deploy_needed.py",
+        ".woodpecker/website.yml", ".woodpecker/deploy-website.yml", "script/website_deploy_needed.py",
     ], check=False)
     if result.returncode not in (0, 1):
         raise SystemExit("Could not compare production baseline; refusing to skip deployment")

@@ -1,0 +1,16 @@
+when:
+  - event: push
+    branch: main
+  - event: pull_request
+  - event: manual
+
+steps:
+  - name: website
+    image: node:24-bookworm
+    environment:
+      DEBIAN_FRONTEND: noninteractive
+    commands:
+      - apt-get update
+      - apt-get install -y --no-install-recommends python3
+      - python3 script/validate_appcast.py website/public/appcast.xml
+      - cd website && npm ci && npm run build

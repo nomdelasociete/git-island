@@ -1,0 +1,51 @@
+when:
+  - event: push
+    branch: main
+
+depends_on:
+  - macos
+  - website
+  - secrets
+
+clone:
+  - name: git
+    image: woodpeckerci/plugin-git
+    settings:
+      depth: 0
+
+concurrency:
+  group: website-production
+  limit: 1
+
+steps:
+  - name: deploy
+    image: node:24-bookworm
+    environment:
+      CLOUDFLARE_API_TOKEN:
+        from_secret: CLOUDFLARE_API_TOKEN
+      GH_TOKEN:
+        from_secret: GH_TOKEN
+      CLOUDFLARE_ACCOUNT_ID: "0a0c8c3111c01831f0604c9ad662706b"
+      DEBIAN_FRONTEND: noninteractive
+    commands:
+      - apt-get update
+      - apt-get install -y --no-install-recommends python3 ca-certificates curl
+      - |
+        bash -eo pipefail <<'EOF'
+        curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg -o /usr/share/keyrings/githubcli-archive-keyring.gpg
+        echo "deb [arch=amd64 signed-by=/usr/share/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main" > /etc/apt/sources.list.d/github-cli.list
+        apt-get update
+        apt-get install -y gh
+        export GITHUB_REPOSITORY="$CI_REPO"
+        export GITHUB_SHA="$CI_COMMIT_SHA"
+        line=$(python3 script/website_deploy_needed.py)
+        printf '%s\n' "$line"
+        case "$line" in
+          changed=true) ;;
+          *) exit 0 ;;
+        esac
+        test -n "$CLOUDFLARE_API_TOKEN"
+        cd website
+        npm ci
+        npm run deploy
+        EOF
